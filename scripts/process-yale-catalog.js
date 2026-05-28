@@ -54,18 +54,18 @@ function processCatalog() {
         const mag = parseFloat(star.MAG);
         const ra = raToDecimal(star.RA);
         const dec = decToDecimal(star.DEC);
-        
-        // Validar datos
+        const hr = star['harvard_ref_#'];
+
         if (!Number.isFinite(mag) || !Number.isFinite(ra) || !Number.isFinite(dec)) {
           return null;
         }
-        
+
         return {
-          hr: star.harvard_ref_,
-          name: `HR ${star.harvard_ref_}`,
-          ra: Math.round(ra * 1000) / 1000, // 3 decimales
+          hr,
+          name: `HR ${hr}`,
+          ra: Math.round(ra * 1000) / 1000,
           dec: Math.round(dec * 1000) / 1000,
-          mag: Math.round(mag * 100) / 100 // 2 decimales
+          mag: Math.round(mag * 100) / 100
         };
       } catch (error) {
         return null;

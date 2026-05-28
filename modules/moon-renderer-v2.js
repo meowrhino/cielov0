@@ -57,7 +57,7 @@ export function renderMoonPosition(moonData, currentTime, container) {
   info.style.pointerEvents = 'none';
   info.style.whiteSpace = 'pre-line';
 
-  const phaseName = getMoonPhaseName(moonData.phase);
+  const phaseName = moonData.phaseName || getMoonPhaseName(moonData.phase);
 
   if (hourData && hourData.altitude > 0 && hourData.isVisible) {
     info.textContent = [
@@ -82,9 +82,7 @@ export function renderMoonPhase(moonData, container) {
     console.error('No se puede renderizar fase lunar: faltan datos o contenedor');
     return;
   }
-  
-  console.log('Renderizando fase lunar:', moonData.phase);
-  
+
   // Limpiar contenedor
   container.innerHTML = '';
   container.style.position = 'relative';
@@ -131,9 +129,13 @@ export function renderMoonPhase(moonData, container) {
   info.style.textAlign = 'center';
   info.style.whiteSpace = 'pre-line';
   
-  const phaseName = getMoonPhaseName(moonData.phase);
-  const illumination = (moonData.phase * 100).toFixed(0);
-  
+  const phaseName = moonData.phaseName || getMoonPhaseName(moonData.phase);
+  // Usar el campo `illumination` ya calculado (fracción iluminada visible),
+  // no la `phase` (ciclo 0→1) que no equivale a porcentaje iluminado.
+  const illumination = typeof moonData.illumination === 'number'
+    ? moonData.illumination
+    : Math.round((1 - Math.cos(moonData.phase * 2 * Math.PI)) * 50);
+
   info.textContent = [
     phaseName,
     `${illumination}% iluminada`
@@ -231,68 +233,62 @@ function drawCurrentMoon(container, azimuth, altitude, phase) {
 }
 
 /**
- * Dibuja la fase lunar en el SVG
+ * Dibuja la parte iluminada de la luna en el SVG.
+ * Convención SunCalc: phase 0/1 = luna nueva, 0.5 = luna llena.
+ * Hemisferio norte: creciente ilumina lado derecho, menguante el izquierdo.
  */
 function drawMoonPhase(svg, phase) {
-  // phase: 0 = luna nueva, 0.5 = luna llena, 1 = luna nueva
-  
-  if (phase < 0.05 || phase > 0.95) {
-    // Luna nueva - círculo oscuro (no dibujar nada adicional)
+  if (phase < 0.01 || phase > 0.99) return; // luna nueva, todo en sombra
+
+  const cx = 50, cy = 50, r = 45;
+
+  if (phase > 0.49 && phase < 0.51) {
+    // Luna llena - disco completo iluminado
+    const full = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    full.setAttribute('cx', cx);
+    full.setAttribute('cy', cy);
+    full.setAttribute('r', r);
+    full.setAttribute('fill', 'var(--text-color)');
+    svg.appendChild(full);
     return;
   }
-  
-  if (phase > 0.45 && phase < 0.55) {
-    // Luna llena - círculo completo
-    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    circle.setAttribute('cx', '50');
-    circle.setAttribute('cy', '50');
-    circle.setAttribute('r', '45');
-    circle.setAttribute('fill', 'var(--text-color)');
-    svg.appendChild(circle);
-    return;
-  }
-  
-  // Fase creciente o menguante
+
+  // Elipse terminadora: rx = r·|cos(2π·phase)|.
+  // - phase 0/1: rx=r (terminador en el borde, nada iluminado)
+  // - phase 0.25/0.75: rx=0 (terminador recto, medio disco iluminado)
+  // - phase 0.5: rx=r (terminador en el borde opuesto, todo iluminado)
+  const cosAngle = Math.cos(phase * 2 * Math.PI);
+  const rx = Math.abs(cosAngle) * r;
+  const waxing = phase < 0.5;
+
+  // Semicírculo del lado iluminado: top → bottom.
+  // - waxing: curva hacia la derecha (sweep=1)
+  // - waning: curva hacia la izquierda (sweep=0)
+  const sweep1 = waxing ? 1 : 0;
+
+  // Arco terminador: bottom → top.
+  // El terminador se curva hacia el lado iluminado si crescent (cosAngle > 0),
+  // y hacia el lado oscuro si gibbous (cosAngle < 0).
+  const sweep2 = (waxing === (cosAngle > 0)) ? 1 : 0;
+
+  const d = `M ${cx} ${cy - r} A ${r} ${r} 0 0 ${sweep1} ${cx} ${cy + r} A ${rx} ${r} 0 0 ${sweep2} ${cx} ${cy - r} Z`;
+
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  
-  if (phase < 0.5) {
-    // Creciente (0 → 0.5)
-    const t = phase * 2; // 0 → 1
-    const offset = (1 - t) * 90; // 90 → 0
-    
-    const d = `
-      M 50 5
-      A 45 45 0 0 1 50 95
-      A ${offset} 45 0 0 ${t > 0.5 ? 1 : 0} 50 5
-    `;
-    
-    path.setAttribute('d', d);
-  } else {
-    // Menguante (0.5 → 1)
-    const t = (phase - 0.5) * 2; // 0 → 1
-    const offset = t * 90; // 0 → 90
-    
-    const d = `
-      M 50 5
-      A 45 45 0 0 0 50 95
-      A ${offset} 45 0 0 ${t < 0.5 ? 1 : 0} 50 5
-    `;
-    
-    path.setAttribute('d', d);
-  }
-  
+  path.setAttribute('d', d);
   path.setAttribute('fill', 'var(--text-color)');
   svg.appendChild(path);
 }
 
 /**
- * Obtiene el símbolo ASCII de la luna según su fase
+ * Obtiene el símbolo ASCII de la luna según su fase.
+ * 0 / 1 = luna nueva (sin luz, círculo vacío).
+ * 0.5 = luna llena (toda luz, círculo lleno).
  */
 function getMoonSymbol(phase) {
-  if (phase < 0.05 || phase > 0.95) return '●'; // Luna nueva
+  if (phase < 0.05 || phase > 0.95) return '○'; // Luna nueva
   if (phase < 0.25) return '☽'; // Creciente
   if (phase < 0.45) return '◐'; // Cuarto creciente
-  if (phase < 0.55) return '○'; // Luna llena
+  if (phase < 0.55) return '●'; // Luna llena
   if (phase < 0.75) return '◑'; // Cuarto menguante
   return '☾'; // Menguante
 }

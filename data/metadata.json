@@ -1,11 +1,12 @@
 {
-  "generatedAt": "2026-02-28T01:18:57.225Z",
+  "generatedAt": "2026-05-28T17:33:24.182Z",
+  "timezone": "Europe/Madrid",
   "location": {
     "lat": 41.3851,
     "lon": 2.1734,
     "name": "Barcelona"
   },
   "daysGenerated": 432,
-  "startDate": "2026-02-28",
-  "endDate": "2027-05-06"
+  "startDate": "2026-05-28",
+  "endDate": "2027-08-02"
 }

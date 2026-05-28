@@ -41,13 +41,30 @@ let currentSunData = null;
 let currentMoonData = null;
 let starCatalog = null;
 let currentTime = new Date();
-const DEBUG_TIME = new Date(2025, 11, 28, 8, 4, 0); // new Date(2025, 11, 28, 8, 4, 0)
+
+// Activar modo debug con ?debug en la URL.
+// Acepta ?debug=YYYY-MM-DDTHH:MM para fijar hora inicial.
+const debugParam = (() => {
+  try {
+    return new URL(window.location.href).searchParams.get('debug');
+  } catch {
+    return null;
+  }
+})();
+const DEBUG_ENABLED = debugParam !== null;
+let DEBUG_TIME = null;
+if (DEBUG_ENABLED) {
+  const parsed = debugParam ? new Date(debugParam) : null;
+  DEBUG_TIME = parsed && !Number.isNaN(parsed.getTime()) ? parsed : new Date();
+}
+
 const DEFAULT_SUN_RANGE_DEG = 90;
 const DEFAULT_STAR_MAG_LIMIT = 6;
 let debugReadout = null;
 let sunDataAll = null;
 let moonDataAll = null;
 let currentDateKey = null;
+let lastRenderedMinute = null;
 
 if (globalThis.CIELO_SUN_RANGE_DEG == null) {
   globalThis.CIELO_SUN_RANGE_DEG = DEFAULT_SUN_RANGE_DEG;
@@ -61,16 +78,19 @@ function getNow() {
   return DEBUG_TIME ? new Date(DEBUG_TIME) : new Date();
 }
 
-function getDateKey(date) {
-  return date.toISOString().split('T')[0];
-}
-
 function pad2(value) {
   return String(value).padStart(2, '0');
 }
 
-function formatDebugDate(date) {
+// Fecha en formato YYYY-MM-DD usando la hora local del navegador.
+// No usar toISOString() porque devuelve la fecha UTC, lo que cerca de
+// medianoche puede dar el día anterior y romper la búsqueda en los JSON.
+function getDateKey(date) {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+function formatDebugDate(date) {
+  return getDateKey(date);
 }
 
 function formatDebugTime(date) {
@@ -147,9 +167,10 @@ function getDataDateRange() {
 }
 
 function setupDebugControls() {
-  if (!DEBUG_TIME) return;
+  if (!DEBUG_ENABLED || !DEBUG_TIME) return;
 
   const container = document.createElement("div");
+  container.id = "debug-panel";
   container.style.cssText = [
     "position: fixed",
     "top: 2rem",
@@ -222,8 +243,7 @@ function setupDebugControls() {
     minuteValue.textContent = pad2(minutes);
     rangeValue.textContent = `${range}deg`;
     magValue.textContent = mag.toFixed(1);
-    actualizarTiempo();
-    renderizarPanelActual();
+    actualizarTiempo({ force: true });
     updateDebugReadout();
   };
 
@@ -293,13 +313,23 @@ function actualizarVista() {
     const themeColor = getComputedStyle(activa)
       .getPropertyValue("--theme-color")
       .trim();
-    document
-      .querySelector('meta[name="theme-color"]')
-      .setAttribute("content", themeColor);
+    if (themeColor) {
+      document
+        .querySelector('meta[name="theme-color"]')
+        .setAttribute("content", themeColor);
+    }
 
     activa.classList.add("activa");
     crearBotonesNavegacion(activa);
   }
+}
+
+function navegarA(nuevaY, nuevaX) {
+  if (!grid[nuevaY] || grid[nuevaY][nuevaX] !== 1) return;
+  posY = nuevaY;
+  posX = nuevaX;
+  actualizarVista();
+  renderizarPanelActual();
 }
 
 function crearBotonesNavegacion(celda) {
@@ -327,10 +357,7 @@ function crearBotonesNavegacion(celda) {
       boton.textContent = d.label;
 
       boton.onclick = function () {
-        posY = nuevaY;
-        posX = nuevaX;
-        actualizarVista();
-        renderizarPanelActual();
+        navegarA(nuevaY, nuevaX);
       };
 
       celda.appendChild(boton);
@@ -338,12 +365,27 @@ function crearBotonesNavegacion(celda) {
   }
 }
 
+function setupTeclado() {
+  document.addEventListener("keydown", (e) => {
+    let dy = 0, dx = 0;
+    switch (e.key) {
+      case "ArrowUp": dy = -1; break;
+      case "ArrowDown": dy = 1; break;
+      case "ArrowLeft": dx = -1; break;
+      case "ArrowRight": dx = 1; break;
+      default: return;
+    }
+    e.preventDefault();
+    navegarA(posY + dy, posX + dx);
+  });
+}
+
 // === FUNCIONES DE RENDERIZADO ===
 
 function renderizarPanelActual() {
   const nombrePanel = nombresEspeciales[`${posY}_${posX}`];
   const wrapper = document.querySelector(`.pos_${posY}_${posX} .contenido`);
-  
+
   if (!wrapper) return;
 
   switch (nombrePanel) {
@@ -365,35 +407,33 @@ function renderizarPanelActual() {
   }
 }
 
-function renderAsciiWithInfo(container, asciiData) {
-  if (!container || !asciiData) return;
-
-  container.innerHTML = '';
-
-  const art = document.createElement('pre');
-  art.className = 'ascii-diagram ascii-large';
-  art.textContent = asciiData.art;
-
-  const info = document.createElement('div');
-  info.className = 'ascii-meta';
-  info.textContent = asciiData.info;
-
-  container.appendChild(art);
-  container.appendChild(info);
+function renderMensajeInactivo(wrapper, titulo, mensaje) {
+  wrapper.innerHTML = '';
+  const panel = document.createElement('div');
+  panel.className = 'inactivo-panel';
+  panel.innerHTML = `
+    <div class="inactivo-titulo">${titulo}</div>
+    <div class="inactivo-mensaje">${mensaje}</div>
+  `;
+  wrapper.appendChild(panel);
 }
 
 function renderizarCentro(wrapper) {
-  const timeStr = currentTime.toLocaleTimeString('es-ES', { 
-    hour: '2-digit', 
-    minute: '2-digit' 
+  const timeStr = currentTime.toLocaleTimeString('es-ES', {
+    hour: '2-digit',
+    minute: '2-digit'
   });
-  const dateStr = currentTime.toLocaleDateString('es-ES', { 
-    day: 'numeric', 
+  const dateStr = currentTime.toLocaleDateString('es-ES', {
+    day: 'numeric',
     month: 'long',
     year: 'numeric'
   });
-  
+
   wrapper.innerHTML = `
+    <div class="centro-hero">
+      <h1 class="centro-titulo">cielo</h1>
+      <div class="centro-sub">barcelona</div>
+    </div>
     <div class="centro-stack">
       <div class="centro-subtitle">${dateStr}</div>
       <div class="centro-subtitle">${timeStr} · ${isDaytime ? 'día' : 'noche'}</div>
@@ -404,51 +444,56 @@ function renderizarCentro(wrapper) {
 
 function renderizarNorte(wrapper) {
   if (!isDaytime) {
-    // Mostrar cielo nocturno de Barcelona
     wrapper.innerHTML = '';
     const container = document.createElement('div');
     container.id = 'cielo-norte';
     container.style.width = '100%';
     container.style.height = '100%';
     wrapper.appendChild(container);
-    
+
     if (starCatalog) {
       renderNightSkyBarcelona(starCatalog, currentTime, container);
     }
   } else {
-    wrapper.innerHTML = '';
+    renderMensajeInactivo(
+      wrapper,
+      'norte',
+      'el cielo nocturno de barcelona\naparece cuando se hace de noche'
+    );
   }
 }
 
 function renderizarSur(wrapper) {
   if (isDaytime) {
-    // Mostrar cielo nocturno de la antípoda
     wrapper.innerHTML = '';
     const container = document.createElement('div');
     container.id = 'cielo-sur';
     container.style.width = '100%';
     container.style.height = '100%';
     wrapper.appendChild(container);
-    
+
     if (starCatalog) {
       renderNightSkyAntipode(starCatalog, currentTime, container);
     }
   } else {
-    wrapper.innerHTML = '';
+    renderMensajeInactivo(
+      wrapper,
+      'sur',
+      'el cielo de la antípoda\naparece durante el día en barcelona'
+    );
   }
 }
 
 function renderizarEste(wrapper) {
   if (isDaytime) {
-    // Mostrar trayectoria del sol (mañana)
     wrapper.innerHTML = '';
-    
+
     const panel = document.createElement('div');
     panel.className = 'info-panel';
     panel.style.width = '100%';
     panel.style.height = '100%';
     panel.style.position = 'relative';
-    
+
     const title = document.createElement('div');
     title.className = 'info-title';
     title.textContent = 'sol · mañana';
@@ -458,28 +503,27 @@ function renderizarEste(wrapper) {
     title.style.transform = 'translateX(-50%)';
     title.style.zIndex = '10';
     panel.appendChild(title);
-    
+
     const container = document.createElement('div');
     container.id = 'sol-este';
     container.style.width = '100%';
     container.style.height = '100%';
     panel.appendChild(container);
-    
+
     wrapper.appendChild(panel);
-    
+
     if (currentSunData) {
       renderSunEast(currentSunData, currentTime, container);
     }
   } else {
-    // Mostrar fase lunar
     wrapper.innerHTML = '';
-    
+
     const panel = document.createElement('div');
     panel.className = 'info-panel';
     panel.style.width = '100%';
     panel.style.height = '100%';
     panel.style.position = 'relative';
-    
+
     const title = document.createElement('div');
     title.className = 'info-title';
     title.textContent = 'fase lunar';
@@ -489,15 +533,15 @@ function renderizarEste(wrapper) {
     title.style.transform = 'translateX(-50%)';
     title.style.zIndex = '10';
     panel.appendChild(title);
-    
+
     const container = document.createElement('div');
     container.id = 'luna-fase';
     container.style.width = '100%';
     container.style.height = '100%';
     panel.appendChild(container);
-    
+
     wrapper.appendChild(panel);
-    
+
     if (currentMoonData) {
       renderMoonPhase(currentMoonData, container);
     }
@@ -506,15 +550,14 @@ function renderizarEste(wrapper) {
 
 function renderizarOeste(wrapper) {
   if (isDaytime) {
-    // Mostrar trayectoria del sol (tarde)
     wrapper.innerHTML = '';
-    
+
     const panel = document.createElement('div');
     panel.className = 'info-panel';
     panel.style.width = '100%';
     panel.style.height = '100%';
     panel.style.position = 'relative';
-    
+
     const title = document.createElement('div');
     title.className = 'info-title';
     title.textContent = 'sol · tarde';
@@ -524,28 +567,27 @@ function renderizarOeste(wrapper) {
     title.style.transform = 'translateX(-50%)';
     title.style.zIndex = '10';
     panel.appendChild(title);
-    
+
     const container = document.createElement('div');
     container.id = 'sol-oeste';
     container.style.width = '100%';
     container.style.height = '100%';
     panel.appendChild(container);
-    
+
     wrapper.appendChild(panel);
-    
+
     if (currentSunData) {
       renderSunWest(currentSunData, currentTime, container);
     }
   } else {
-    // Mostrar posición lunar
     wrapper.innerHTML = '';
-    
+
     const panel = document.createElement('div');
     panel.className = 'info-panel';
     panel.style.width = '100%';
     panel.style.height = '100%';
     panel.style.position = 'relative';
-    
+
     const title = document.createElement('div');
     title.className = 'info-title';
     title.textContent = 'posición lunar';
@@ -555,15 +597,15 @@ function renderizarOeste(wrapper) {
     title.style.transform = 'translateX(-50%)';
     title.style.zIndex = '10';
     panel.appendChild(title);
-    
+
     const container = document.createElement('div');
     container.id = 'luna-posicion';
     container.style.width = '100%';
     container.style.height = '100%';
     panel.appendChild(container);
-    
+
     wrapper.appendChild(panel);
-    
+
     if (currentMoonData) {
       renderMoonPosition(currentMoonData, currentTime, container);
     }
@@ -574,41 +616,35 @@ function renderizarOeste(wrapper) {
 
 async function cargarDatos() {
   try {
-    // Cargar datos del sol
     const responseSun = await fetch('data/sun/barcelona.json');
     const sunData = await responseSun.json();
     sunDataAll = sunData;
-    
-    // Cargar datos de la luna
+
     const responseMoon = await fetch('data/moon/barcelona.json');
     const moonData = await responseMoon.json();
     moonDataAll = moonData;
-    
-    // Cargar catálogo de estrellas
+
     const responseStars = await fetch('data/stars/catalog.json');
     starCatalog = await responseStars.json();
-    
-    // Cargar líneas de constelaciones
+
     await loadConstellationLines();
-    
-    // Determinar si es de día o noche
+
     currentTime = getNow();
     const currentHour = currentTime.getHours();
     const currentMinutes = currentTime.getMinutes();
     const currentTimeDecimal = currentHour + currentMinutes / 60;
-    
-    // Buscar datos del día actual
+
     const today = getDateKey(currentTime);
     syncCurrentDataForDate(today);
-    
+
     if (currentSunData) {
       const sunrise = parseTime(currentSunData.sunrise);
       const sunset = parseTime(currentSunData.sunset);
       isDaytime = currentTimeDecimal >= sunrise && currentTimeDecimal < sunset;
     }
-    
+
     updateDebugReadout();
-    
+
     return true;
   } catch (error) {
     console.error('Error cargando datos:', error);
@@ -623,37 +659,38 @@ function parseTime(timeString) {
 
 // === ACTUALIZACIÓN PERIÓDICA ===
 
-function actualizarTiempo() {
+function actualizarTiempo({ force = false } = {}) {
   currentTime = getNow();
   const dateKey = getDateKey(currentTime);
+  const minuteKey = `${dateKey}T${pad2(currentTime.getHours())}:${pad2(currentTime.getMinutes())}`;
 
   if (dateKey !== currentDateKey) {
     syncCurrentDataForDate(dateKey);
   }
-  
-  // Actualizar el estado día/noche
+
+  let dayNightChanged = false;
   if (currentSunData) {
-    const currentHour = currentTime.getHours();
-    const currentMinutes = currentTime.getMinutes();
-    const currentTimeDecimal = currentHour + currentMinutes / 60;
+    const currentTimeDecimal = currentTime.getHours() + currentTime.getMinutes() / 60;
     const sunrise = parseTime(currentSunData.sunrise);
     const sunset = parseTime(currentSunData.sunset);
     const newIsDaytime = currentTimeDecimal >= sunrise && currentTimeDecimal < sunset;
-    
-    // Siempre actualizar isDaytime
-    const changed = newIsDaytime !== isDaytime;
-    isDaytime = newIsDaytime;
-    
-    // Solo re-renderizar si cambió el estado
-    if (changed) {
-      renderizarPanelActual();
+    if (newIsDaytime !== isDaytime) {
+      isDaytime = newIsDaytime;
+      dayNightChanged = true;
     }
   }
-  
-  // Re-renderizar panel actual si es el centro (para actualizar hora)
-  const nombrePanel = nombresEspeciales[`${posY}_${posX}`];
-  if (nombrePanel === 'centro') {
+
+  if (dayNightChanged) {
+    actualizarVista();
+  }
+
+  // Re-renderizar si forzado, cambió día/noche, o si pasó un minuto.
+  // Centro, sol y luna deben reaccionar a cambios de minuto; el cielo nocturno
+  // también deriva de la hora pero su recálculo es caro, lo dejamos también
+  // dependiendo del minuto y confiamos en que el browser hace bien la pintura.
+  if (force || dayNightChanged || minuteKey !== lastRenderedMinute) {
     renderizarPanelActual();
+    lastRenderedMinute = minuteKey;
   }
 
   updateDebugReadout();
@@ -665,17 +702,18 @@ async function init() {
   crearPantallas();
   const success = await cargarDatos();
   setupDebugControls();
-  
+  setupTeclado();
+
   if (!success) {
     console.error('No se pudieron cargar los datos astronómicos');
   }
-  
+
   actualizarVista();
   renderizarPanelActual();
-  
-  // Actualizar cada minuto
-  setInterval(actualizarTiempo, 60000);
+  lastRenderedMinute = `${getDateKey(currentTime)}T${pad2(currentTime.getHours())}:${pad2(currentTime.getMinutes())}`;
+
+  // Actualizar cada 30 segundos. Sólo re-renderiza si cambia el minuto.
+  setInterval(actualizarTiempo, 30000);
 }
 
-// Ejecutar al cargar
 init();

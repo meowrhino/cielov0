@@ -5,22 +5,33 @@
  */
 
 /**
- * Calcula el rango de azimut real del sol para centrarlo
+ * Calcula el rango de azimut real del sol entre dos horas (decimal).
+ * Filtra por hora, no por azimut, para evitar problemas en latitudes donde
+ * el sol cruza azimut 0°/360°.
  */
-function getSunAzimuthRange(sunData, azimuthStart, azimuthEnd) {
+function getSunAzimuthRange(sunData, startHour, endHour) {
   let min = Infinity;
   let max = -Infinity;
   let maxAlt = 0;
 
   for (const h of sunData.hourlyData) {
     if (!h.isVisible) continue;
-    if (h.azimuth < azimuthStart || h.azimuth > azimuthEnd) continue;
+    if (h.hour < Math.floor(startHour) || h.hour > Math.ceil(endHour)) continue;
     if (h.azimuth < min) min = h.azimuth;
     if (h.azimuth > max) max = h.azimuth;
     if (h.altitude > maxAlt) maxAlt = h.altitude;
   }
 
-  if (min === Infinity) return { min: azimuthStart, max: azimuthEnd, maxAlt: 45 };
+  if (min === Infinity) {
+    // Fallback: usar todo el día visible
+    for (const h of sunData.hourlyData) {
+      if (!h.isVisible) continue;
+      if (h.azimuth < min) min = h.azimuth;
+      if (h.azimuth > max) max = h.azimuth;
+      if (h.altitude > maxAlt) maxAlt = h.altitude;
+    }
+    if (min === Infinity) return { min: 0, max: 360, maxAlt: 45 };
+  }
   return { min, max, maxAlt };
 }
 
@@ -53,35 +64,25 @@ export function renderSunEast(sunData, currentTime, container) {
   const solarNoon = parseTime(sunData.solarNoon);
   const currentHour = currentTime.getHours() + currentTime.getMinutes() / 60;
 
-  // Determinar posición actual del sol
   const currentSunData = getInterpolatedSunData(sunData.hourlyData, currentTime);
+  const azRange = getSunAzimuthRange(sunData, sunrise, solarNoon);
 
-  // Calcular rango real de azimut para esta mitad
-  const azRange = getSunAzimuthRange(sunData, 0, 180);
-
-  // Limpiar contenedor
   container.innerHTML = '';
   container.style.position = 'relative';
   container.style.width = '100%';
   container.style.height = '100%';
 
-  // Crear SVG para la trayectoria
   const svg = createSvg(container);
 
-  // Dibujar trayectoria del sol
-  drawSunPath(svg, sunrise, solarNoon, sunData, 0, 180, azRange);
+  drawSunPath(svg, sunrise, solarNoon, sunData, azRange);
 
-  // Dibujar sol actual si está visible y en el rango Este
+  // Dibujar sol actual si está visible y dentro del rango horario Este (mañana)
   if (currentSunData && currentSunData.isVisible && currentHour >= sunrise && currentHour <= solarNoon) {
-    if (currentSunData.azimuth >= 0 && currentSunData.azimuth <= 180) {
-      drawCurrentSun(container, currentSunData.azimuth, currentSunData.altitude, azRange);
-    }
+    drawCurrentSun(container, currentSunData.azimuth, currentSunData.altitude, azRange);
   }
 
-  // Marca del horizonte
   drawHorizonLine(svg, azRange);
 
-  // Añadir información
   const info = createInfoDiv();
   info.textContent = [
     `salida: ${sunData.sunrise}`,
@@ -100,35 +101,25 @@ export function renderSunWest(sunData, currentTime, container) {
   const sunset = parseTime(sunData.sunset);
   const currentHour = currentTime.getHours() + currentTime.getMinutes() / 60;
 
-  // Determinar posición actual del sol
   const currentSunData = getInterpolatedSunData(sunData.hourlyData, currentTime);
+  const azRange = getSunAzimuthRange(sunData, solarNoon, sunset);
 
-  // Calcular rango real de azimut para esta mitad
-  const azRange = getSunAzimuthRange(sunData, 180, 360);
-
-  // Limpiar contenedor
   container.innerHTML = '';
   container.style.position = 'relative';
   container.style.width = '100%';
   container.style.height = '100%';
 
-  // Crear SVG para la trayectoria
   const svg = createSvg(container);
 
-  // Dibujar trayectoria del sol
-  drawSunPath(svg, solarNoon, sunset, sunData, 180, 360, azRange);
+  drawSunPath(svg, solarNoon, sunset, sunData, azRange);
 
-  // Dibujar sol actual si está visible y en el rango Oeste
+  // Dibujar sol actual si está visible y dentro del rango horario Oeste (tarde)
   if (currentSunData && currentSunData.isVisible && currentHour >= solarNoon && currentHour <= sunset) {
-    if (currentSunData.azimuth >= 180 && currentSunData.azimuth <= 360) {
-      drawCurrentSun(container, currentSunData.azimuth, currentSunData.altitude, azRange);
-    }
+    drawCurrentSun(container, currentSunData.azimuth, currentSunData.altitude, azRange);
   }
 
-  // Marca del horizonte
   drawHorizonLine(svg, azRange);
 
-  // Añadir información
   const info = createInfoDiv();
   info.textContent = [
     `mediodía: ${sunData.solarNoon}`,
@@ -189,21 +180,21 @@ function drawHorizonLine(svg, azRange) {
 }
 
 /**
- * Dibuja la trayectoria del sol como una curva SVG
+ * Dibuja la trayectoria del sol como una curva SVG.
+ * Interpola entre las horas conocidas para una curva fluida.
  */
-function drawSunPath(svg, startTime, endTime, sunData, azimuthStart, azimuthEnd, azRange) {
+function drawSunPath(svg, startTime, endTime, sunData, azRange) {
   const points = [];
-  const steps = 50;
+  const steps = 60;
 
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const hour = startTime + (endTime - startTime) * t;
-    const hourData = sunData.hourlyData.find(h => Math.abs(h.hour - Math.floor(hour)) < 0.5);
+    const interp = interpolateSunPos(sunData.hourlyData, hour);
+    if (!interp) continue;
+    if (interp.altitude <= 0) continue;
 
-    if (!hourData || !hourData.isVisible) continue;
-    if (hourData.azimuth < azimuthStart || hourData.azimuth > azimuthEnd) continue;
-
-    const pt = sunProject(hourData.azimuth, hourData.altitude, azRange);
+    const pt = sunProject(interp.azimuth, interp.altitude, azRange);
     points.push(pt);
   }
 
@@ -251,11 +242,19 @@ function drawCurrentSun(container, azimuth, altitude, azRange) {
  * Interpola la posición actual del sol usando datos horarios
  */
 function getInterpolatedSunData(hourlyData, currentTime) {
+  const hourDecimal = currentTime.getHours() + currentTime.getMinutes() / 60;
+  return interpolateSunPos(hourlyData, hourDecimal);
+}
+
+/**
+ * Interpola la posición del sol a una hora decimal arbitraria.
+ */
+function interpolateSunPos(hourlyData, hourDecimal) {
   if (!hourlyData || hourlyData.length === 0) return null;
 
-  const hour = currentTime.getHours();
-  const nextHour = (hour + 1) % 24;
-  const current = hourlyData.find(entry => entry.hour === hour);
+  const baseHour = Math.floor(hourDecimal);
+  const nextHour = (baseHour + 1) % 24;
+  const current = hourlyData.find(entry => entry.hour === baseHour);
   const next = hourlyData.find(entry => entry.hour === nextHour);
 
   if (!current) return null;
@@ -267,7 +266,7 @@ function getInterpolatedSunData(hourlyData, currentTime) {
     };
   }
 
-  const fraction = currentTime.getMinutes() / 60;
+  const fraction = hourDecimal - baseHour;
   const azimuth = interpolateAngle(current.azimuth, next.azimuth, fraction);
   const altitude = current.altitude + (next.altitude - current.altitude) * fraction;
 

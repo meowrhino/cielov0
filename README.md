@@ -1,27 +1,27 @@
-# 🌌 cielo
+# cielo
 
-Visualización astronómica minimalista desde Barcelona en ASCII.
+Visualización astronómica minimalista desde Barcelona.
 
-**🔗 [Ver en vivo](https://meowrhino.github.io/cielo/)**
+**[Ver en vivo](https://meowrhino.github.io/cielov0/)**
 
 ---
 
-## ✨ Características
+## Características
 
 - **Navegación de 5 paneles** (norte, sur, este, oeste, centro)
 - **Cielo nocturno** con 9096 estrellas del Yale Bright Star Catalog
+- **Líneas de constelaciones** con nombres clicables
 - **Posición del sol** en tiempo real con trayectoria diaria
-- **Fases lunares** e información de posición
+- **Fases lunares** y posición en el cielo
 - **Cálculos astronómicos** precisos desde Barcelona
-- **Estilo minimalista** con arte ASCII
-- **Sin frameworks** - Solo HTML, CSS y JavaScript vanilla
+- **Sin frameworks** — HTML, CSS y JavaScript vanilla
 
 ---
 
-## 🗺️ Paneles
+## Paneles
 
 ### Centro
-Hub de navegación con información del proyecto.
+Título y datos del momento (fecha, hora, día/noche).
 
 ### Norte (de noche)
 Cielo nocturno de Barcelona (hemisferio norte celeste, dec > 0°).
@@ -30,63 +30,57 @@ Cielo nocturno de Barcelona (hemisferio norte celeste, dec > 0°).
 Cielo nocturno de la antípoda de Barcelona (hemisferio sur celeste, dec < 0°).
 
 ### Este
-- **De día**: Trayectoria del sol desde salida hasta mediodía (0° → 180° azimut)
-- **De noche**: Fase lunar actual con información textual
+- **De día**: Trayectoria del sol desde el amanecer hasta el mediodía solar.
+- **De noche**: Fase lunar actual.
 
 ### Oeste
-- **De día**: Trayectoria del sol desde mediodía hasta puesta (180° → 360° azimut)
-- **De noche**: Posición de la luna en el cielo
+- **De día**: Trayectoria del sol desde el mediodía hasta el ocaso.
+- **De noche**: Posición de la luna en el cielo.
+
+### Navegación
+- Flechas en pantalla.
+- Cursores del teclado (↑ ↓ ← →).
 
 ---
 
-## 📊 Datos
+## Datos
 
 ### Catálogo de Estrellas
 - **Fuente**: [Yale Bright Star Catalog (BSC5)](https://github.com/aduboisforge/Bright-Star-Catalog-JSON)
 - **Estrellas**: 9096 estrellas visibles a simple vista (mag < 6.5)
-- **Actualización**: NO requiere actualización (las estrellas no cambian)
-- **Archivo**: `data/stars/catalog.json` (805 KB)
+- **Archivo**: `data/stars/catalog.json` (~805 KB)
+
+### Líneas de Constelaciones
+- **Formato**: GeoJSON (longitud=RA en grados, latitud=Dec en grados)
+- **Archivo**: `data/constellations-lines.json`
 
 ### Datos Astronómicos (Sol y Luna)
-- **Generación**: Precalculados con [SunCalc](https://github.com/mourner/suncalc)
-- **Ubicación**: Barcelona (41.3851°N, 2.1734°E)
-- **Actualización**: Automática vía GitHub Actions
-- **Archivos**: 
-  - `data/sun/barcelona.json`
-  - `data/moon/barcelona.json`
-  - `data/metadata.json`
+- **Generación**: Precalculados con [SunCalc](https://github.com/mourner/suncalc).
+- **Ubicación**: Barcelona (41.3851°N, 2.1734°E).
+- **Actualización**: Automática vía GitHub Actions.
+- **Archivos**: `data/sun/barcelona.json`, `data/moon/barcelona.json`, `data/metadata.json`.
 
 ---
 
-## ⚙️ GitHub Actions
+## GitHub Actions
 
-### 1. `update-star-catalog.yml` (Manual)
-Regenera el catálogo de estrellas desde el Yale BSC.
+### `deploy-pages.yml`
+Publica el repo en GitHub Pages en cada push a `master`.
 
-- **Ejecución**: Solo manual (workflow_dispatch)
-- **Uso**: Raramente necesario (las estrellas no cambian)
-- **Comando**: Actions → Update Star Catalog → Run workflow
+### `update-data-yearly.yml`
+Regenera datos solares y lunares para 432 días (14 meses).
+- **Schedule**: cada 28 de febrero a las 00:00 UTC.
+- **Manual**: `workflow_dispatch`.
 
-### 2. `update-data-yearly.yml` (Automática)
-Genera datos astronómicos para 432 días (14 meses).
+### `update-data-monthly.yml` (desactivado por defecto)
+Variante con sólo 45 días. El schedule está comentado; sólo manual.
 
-- **Ejecución**: Automática cada 28 de febrero a las 00:00 UTC
-- **También**: Manual vía workflow_dispatch
-- **Configuración**: ✅ **ACTIVA POR DEFECTO**
-
-### 3. `update-data-monthly.yml` (Desactivada)
-Genera datos astronómicos para 45 días.
-
-- **Ejecución**: ❌ **DESACTIVADA** (schedule comentado)
-- **Uso**: Solo manual vía workflow_dispatch
-- **Para activar**: 
-  1. Editar `.github/workflows/update-data-monthly.yml`
-  2. Descomentar el bloque `schedule`
-  3. Comentar `update-data-yearly.yml` para evitar conflictos
+### `update-star-catalog.yml`
+Regenera el catálogo de estrellas desde `data/stars/bsc5-raw.json`. Sólo manual: las estrellas no cambian.
 
 ---
 
-## 🛠️ Desarrollo Local
+## Desarrollo local
 
 ### Requisitos
 - Node.js 22+
@@ -94,119 +88,107 @@ Genera datos astronómicos para 45 días.
 
 ### Instalación
 ```bash
-git clone https://github.com/meowrhino/cielo.git
-cd cielo
+git clone https://github.com/meowrhino/cielov0.git
+cd cielov0
 npm install
 ```
 
-### Generar Datos
-
-**Catálogo de estrellas** (solo una vez):
+### Generar datos
 ```bash
-node scripts/process-yale-catalog.js
-```
-
-**Datos astronómicos** (45 días por defecto):
-```bash
+# 45 días (por defecto)
 npm run generate-data
-```
 
-**Datos astronómicos** (personalizado):
-```bash
+# 432 días
 DAYS=432 npm run generate-data
 ```
 
-### Servidor Local
+### Servidor local
 ```bash
-# Con Python
 python3 -m http.server 8000
-
-# Con Node.js
+# o
 npx serve
 ```
-
 Abrir: http://localhost:8000
 
+### Modo debug
+Añadir `?debug` a la URL para mostrar un panel con sliders para hora, fecha, rango y magnitud:
+```
+http://localhost:8000/?debug
+http://localhost:8000/?debug=2026-06-21T22:00
+```
+
 ---
 
-## 📁 Estructura del Proyecto
+## Estructura del proyecto
 
 ```
-cielo/
-├── index.html              # Página principal
-├── style.css               # Estilos (refactorizado y comentado)
-├── script.js               # Lógica principal
+cielov0/
+├── index.html
+├── style.css
+├── script.js                 # Lógica principal y navegación
 ├── modules/
-│   ├── sun-renderer.js     # Renderizado del sol (pantalla completa)
-│   ├── moon-renderer.js    # Renderizado de la luna (icono + texto)
-│   └── sky-renderer.js     # Renderizado del cielo nocturno (Yale Catalog)
+│   ├── sky-renderer-v2.js    # Cielo nocturno + constelaciones (SVG)
+│   ├── sun-renderer-v2.js    # Trayectoria del sol (SVG)
+│   └── moon-renderer-v2.js   # Fase y posición lunar (SVG)
 ├── scripts/
-│   ├── generate-astronomical-data.js  # Generador de datos sol/luna
-│   └── process-yale-catalog.js        # Procesador del catálogo BSC
+│   ├── generate-astronomical-data.js
+│   └── process-yale-catalog.js
 ├── data/
 │   ├── stars/
-│   │   ├── catalog.json    # Catálogo de 9096 estrellas (permanente)
-│   │   └── bsc5-raw.json   # Catálogo Yale original
-│   ├── sun/
-│   │   └── barcelona.json  # Datos solares
-│   ├── moon/
-│   │   └── barcelona.json  # Datos lunares
-│   └── metadata.json       # Metadatos de generación
+│   │   ├── catalog.json
+│   │   └── bsc5-raw.json
+│   ├── sun/barcelona.json
+│   ├── moon/barcelona.json
+│   ├── constellations-lines.json
+│   └── metadata.json
 └── .github/workflows/
-    ├── update-star-catalog.yml    # Action: Catálogo (manual)
-    ├── update-data-yearly.yml     # Action: Anual (activa)
-    └── update-data-monthly.yml    # Action: Mensual (desactivada)
+    ├── deploy-pages.yml
+    ├── update-data-yearly.yml
+    ├── update-data-monthly.yml
+    └── update-star-catalog.yml
 ```
 
 ---
 
-## 🎨 Símbolos ASCII
+## Símbolos
 
 ### Estrellas (por magnitud)
 - `●` mag < 1 (muy brillantes)
-- `★` mag 1-3 (brillantes)
-- `+` mag 3-5 (medias)
-- `·` mag 5-6 (débiles)
+- `★` mag 1–3 (brillantes)
+- `+` mag 3–5 (medias)
+- `·` mag 5–6 (débiles)
 
 ### Sol
 - `☼` Posición actual
-- `·` Trayectoria
+- Línea punteada para la trayectoria
 
 ### Luna (por fase)
 - `○` Luna nueva
+- `☽` Creciente
 - `◐` Cuarto creciente
 - `●` Luna llena
 - `◑` Cuarto menguante
+- `☾` Menguante
 
 ---
 
-## 🐛 Debugging
+## Licencia
 
-El proyecto incluye un panel de debugging (esquina superior derecha) para desarrollo:
-
-- **Controles**: Hora, fecha, rango azimut, magnitud estelar
-- **Marcado**: Todo el código debug está marcado con comentarios `// DEBUG:`
-- **Para versión final**: Comentar o eliminar las secciones marcadas
+MIT.
 
 ---
 
-## 📝 Licencia
-
-MIT License
-
----
-
-## 👤 Autor
+## Autor
 
 **meowrhino.studio**
 
-🔗 [GitHub](https://github.com/meowrhino) | 🌐 [cielo](https://meowrhino.github.io/cielo/)
+[GitHub](https://github.com/meowrhino) · [cielo](https://meowrhino.github.io/cielov0/)
 
 ---
 
-## 🙏 Créditos
+## Créditos
 
 - **Yale Bright Star Catalog**: [BSC5](https://github.com/aduboisforge/Bright-Star-Catalog-JSON)
+- **Líneas de constelaciones**: [d3-celestial](https://github.com/ofrohn/d3-celestial)
 - **SunCalc**: [mourner/suncalc](https://github.com/mourner/suncalc)
 - **Fuente**: [Courier Prime](https://fonts.google.com/specimen/Courier+Prime)
-- **Inspiración**: [Rika Michi](https://meowrhino.github.io/rikamichie/) & [Villagranota](https://meowrhino.github.io/villagranota/)

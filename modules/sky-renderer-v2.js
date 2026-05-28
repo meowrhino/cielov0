@@ -276,8 +276,11 @@ function renderSky(container, visibleStars, lat, lon, currentTime, isNorthern, m
 }
 
 /**
- * Dibuja las líneas de constelaciones en el SVG usando proyección azimutal
- * Devuelve un mapa de centroides { id: { name, x, y, pointCount } }
+ * Dibuja las líneas de constelaciones en el SVG usando proyección azimutal.
+ * Construye sub-segmentos cuando hay puntos no visibles o saltos de wrap-around,
+ * de forma que las constelaciones parcialmente visibles o que cruzan RA=0
+ * se dibujen igualmente con la parte visible.
+ * Devuelve un mapa de centroides { id: { name, x, y, pointCount } }.
  */
 function drawConstellationLines(svg, lines, lat, lon, time, isNorthernHemisphere) {
   const centroids = {};
@@ -289,67 +292,71 @@ function drawConstellationLines(svg, lines, lat, lon, time, isNorthernHemisphere
 
     if (geometry.type !== 'MultiLineString') continue;
 
-    // Acumular todos los puntos visibles de esta constelación para calcular centroide
     let sumX = 0, sumY = 0, ptCount = 0;
+    const segments = [];
 
     for (const lineCoords of geometry.coordinates) {
-      const points = [];
-      let allVisible = true;
-
-      for (const [geoLon, geoLat] of lineCoords) {
+      const transformed = lineCoords.map(([geoLon, geoLat]) => {
         const { ra, dec } = geoJsonToRaDec(geoLon, geoLat);
-
-        if (isNorthernHemisphere && dec < 0) { allVisible = false; break; }
-        if (!isNorthernHemisphere && dec > 0) { allVisible = false; break; }
-
+        if (isNorthernHemisphere && dec < 0) return null;
+        if (!isNorthernHemisphere && dec > 0) return null;
         const coords = calculateHorizontalCoordinates(ra, dec, lat, lon, time);
+        if (coords.altitude < 0) return null;
+        return azimuthalProject(coords.azimuth, coords.altitude);
+      });
 
-        if (coords.altitude < 0) { allVisible = false; break; }
-
-        // Usar la misma proyección equidistante azimutal
-        const pt = azimuthalProject(coords.azimuth, coords.altitude);
-        points.push(pt);
+      // Cortar en sub-segmentos cuando hay null o salto grande
+      let segment = [];
+      for (let i = 0; i < transformed.length; i++) {
+        const pt = transformed[i];
+        if (!pt) {
+          if (segment.length >= 2) segments.push(segment);
+          segment = [];
+          continue;
+        }
+        if (segment.length > 0) {
+          const last = segment[segment.length - 1];
+          const dx = pt.x - last.x;
+          const dy = pt.y - last.y;
+          if (Math.sqrt(dx * dx + dy * dy) > 60) {
+            if (segment.length >= 2) segments.push(segment);
+            segment = [pt];
+            continue;
+          }
+        }
+        segment.push(pt);
       }
+      if (segment.length >= 2) segments.push(segment);
+    }
 
-      if (allVisible && points.length >= 2) {
-        // Descartar líneas que cruzan el cielo entero (artefacto de wrap-around)
-        let hasHugeGap = false;
-        for (let i = 1; i < points.length; i++) {
-          const dx = points[i].x - points[i - 1].x;
-          const dy = points[i].y - points[i - 1].y;
-          if (Math.sqrt(dx * dx + dy * dy) > 60) { hasHugeGap = true; break; }
-        }
-        if (hasHugeGap) continue;
+    if (segments.length === 0) continue;
 
-        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-
-        let d = `M ${points[0].x} ${points[0].y}`;
-        for (let i = 1; i < points.length; i++) {
-          d += ` L ${points[i].x} ${points[i].y}`;
-        }
-
-        path.setAttribute('d', d);
-        path.setAttribute('stroke', 'var(--muted)');
-        path.setAttribute('stroke-width', '0.3');
-        path.setAttribute('fill', 'none');
-        path.setAttribute('opacity', '0.6');
-        path.setAttribute('vector-effect', 'non-scaling-stroke');
-        path.setAttribute('data-constellation', cId);
-        path.classList.add('constellation-line');
-        path.style.transition = 'opacity 0.3s ease';
-
-        svg.appendChild(path);
-
-        // Acumular para centroide
-        for (const pt of points) {
-          sumX += pt.x;
-          sumY += pt.y;
-          ptCount++;
-        }
+    // Un solo path con varios "M ... L ..." para todos los sub-segmentos
+    let d = '';
+    for (const seg of segments) {
+      d += `M ${seg[0].x} ${seg[0].y}`;
+      for (let i = 1; i < seg.length; i++) {
+        d += ` L ${seg[i].x} ${seg[i].y}`;
+      }
+      for (const pt of seg) {
+        sumX += pt.x;
+        sumY += pt.y;
+        ptCount++;
       }
     }
 
-    // Guardar centroide si hay puntos visibles
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('stroke', 'var(--muted)');
+    path.setAttribute('stroke-width', '0.3');
+    path.setAttribute('fill', 'none');
+    path.setAttribute('opacity', '0.6');
+    path.setAttribute('vector-effect', 'non-scaling-stroke');
+    path.setAttribute('data-constellation', cId);
+    path.classList.add('constellation-line');
+    path.style.transition = 'opacity 0.3s ease';
+    svg.appendChild(path);
+
     if (ptCount > 0) {
       centroids[cId] = {
         name: cName,
@@ -501,32 +508,34 @@ function resetHighlight(container) {
 }
 
 /**
- * Dibuja marcas cardinales (N, S, E, O) en el horizonte de la proyección azimutal
+ * Dibuja marcas cardinales (N, S, E, O) en los bordes del contenedor.
+ * La proyección azimutal extiende el horizonte más allá de los bordes
+ * (scale > 50), por lo que las marcas se posicionan manualmente en los
+ * extremos para que siempre sean visibles.
  */
 function drawCardinalMarks(container) {
   const cardinals = [
-    { label: 'N', azimuth: 0 },
-    { label: 'E', azimuth: 90 },
-    { label: 'S', azimuth: 180 },
-    { label: 'O', azimuth: 270 }
+    { label: 'N', styles: { top: '1rem', left: '50%', transform: 'translateX(-50%)' } },
+    { label: 'E', styles: { right: '1rem', top: '50%', transform: 'translateY(-50%)' } },
+    { label: 'S', styles: { bottom: '1rem', left: '50%', transform: 'translateX(-50%)' } },
+    { label: 'O', styles: { left: '1rem', top: '50%', transform: 'translateY(-50%)' } }
   ];
 
   for (const c of cardinals) {
-    const { x, y } = azimuthalProject(c.azimuth, 0);
     const mark = document.createElement('span');
     mark.textContent = c.label;
     mark.className = 'cardinal-mark';
     mark.style.position = 'absolute';
-    mark.style.left = `${x}%`;
-    mark.style.top = `${y}%`;
     mark.style.fontSize = 'clamp(0.7rem, 1.5vw, 1rem)';
     mark.style.color = 'var(--btn-color)';
-    mark.style.transform = 'translate(-50%, -50%)';
     mark.style.zIndex = '4';
     mark.style.pointerEvents = 'none';
     mark.style.fontWeight = 'bold';
     mark.style.opacity = '0.6';
     mark.style.transition = 'opacity 0.3s ease';
+    for (const [prop, val] of Object.entries(c.styles)) {
+      mark.style[prop] = val;
+    }
     container.appendChild(mark);
   }
 }
