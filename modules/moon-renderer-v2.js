@@ -11,9 +11,9 @@ export function renderMoonPosition(moonData, currentTime, container) {
     console.error('No se puede renderizar posición lunar: faltan datos o contenedor');
     return;
   }
-  
-  const currentHour = currentTime.getHours();
-  const hourData = moonData.hourlyData.find(h => h.hour === currentHour);
+
+  const hourDecimal = currentTime.getHours() + currentTime.getMinutes() / 60;
+  const hourData = interpolateMoonPos(moonData.hourlyData, hourDecimal);
   
   // Limpiar contenedor
   container.innerHTML = '';
@@ -161,6 +161,31 @@ export function renderMoonPhase(moonData, container) {
 // === FUNCIONES AUXILIARES ===
 
 /**
+ * Interpola la posición de la luna a una hora decimal arbitraria.
+ */
+function interpolateMoonPos(hourlyData, hourDecimal) {
+  if (!hourlyData || hourlyData.length === 0) return null;
+  const baseHour = Math.floor(hourDecimal);
+  const nextHour = (baseHour + 1) % 24;
+  const current = hourlyData.find(e => e.hour === baseHour);
+  const next = hourlyData.find(e => e.hour === nextHour);
+  if (!current) return null;
+  if (!next) {
+    return {
+      azimuth: current.azimuth,
+      altitude: current.altitude,
+      isVisible: current.altitude > 0
+    };
+  }
+  const fraction = hourDecimal - baseHour;
+  // Interpolación angular con wrap-around
+  const delta = ((next.azimuth - current.azimuth + 540) % 360) - 180;
+  const azimuth = (current.azimuth + delta * fraction + 360) % 360;
+  const altitude = current.altitude + (next.altitude - current.altitude) * fraction;
+  return { azimuth, altitude, isVisible: altitude > 0 };
+}
+
+/**
  * Proyección equidistante azimutal adaptativa (misma que sky-renderer-v2)
  */
 function azimuthalProject(azimuth, altitude) {
@@ -267,9 +292,11 @@ function drawMoonPhase(svg, phase) {
   const sweep1 = waxing ? 1 : 0;
 
   // Arco terminador: bottom → top.
-  // El terminador se curva hacia el lado iluminado si crescent (cosAngle > 0),
-  // y hacia el lado oscuro si gibbous (cosAngle < 0).
-  const sweep2 = (waxing === (cosAngle > 0)) ? 1 : 0;
+  // - Crescent (cosAngle > 0): terminador en el lado iluminado, mismo sentido
+  //   que el semicírculo (cubre poca área).
+  // - Gibbous (cosAngle < 0): terminador en el lado oscuro, sentido opuesto
+  //   al semicírculo (cubre mucha área).
+  const sweep2 = (waxing !== (cosAngle > 0)) ? 1 : 0;
 
   const d = `M ${cx} ${cy - r} A ${r} ${r} 0 0 ${sweep1} ${cx} ${cy + r} A ${rx} ${r} 0 0 ${sweep2} ${cx} ${cy - r} Z`;
 
@@ -284,23 +311,24 @@ function drawMoonPhase(svg, phase) {
  * 0 / 1 = luna nueva (sin luz, círculo vacío).
  * 0.5 = luna llena (toda luz, círculo lleno).
  */
+// Rangos alineados con los que usa scripts/generate-astronomical-data.js
+// para el campo `phaseName`, de modo que símbolo y nombre sean coherentes.
 function getMoonSymbol(phase) {
-  if (phase < 0.05 || phase > 0.95) return '○'; // Luna nueva
-  if (phase < 0.25) return '☽'; // Creciente
-  if (phase < 0.45) return '◐'; // Cuarto creciente
-  if (phase < 0.55) return '●'; // Luna llena
-  if (phase < 0.75) return '◑'; // Cuarto menguante
-  return '☾'; // Menguante
+  if (phase < 0.05 || phase > 0.95) return '○'; // nueva
+  if (phase < 0.20) return '☽'; // creciente
+  if (phase < 0.45) return '◐'; // cuarto creciente + gibosa creciente
+  if (phase < 0.55) return '●'; // llena
+  if (phase < 0.80) return '◑'; // cuarto menguante + gibosa menguante
+  return '☾';                    // menguante
 }
 
-/**
- * Obtiene el nombre de la fase lunar
- */
 function getMoonPhaseName(phase) {
   if (phase < 0.05 || phase > 0.95) return 'luna nueva';
-  if (phase < 0.25) return 'luna creciente';
-  if (phase < 0.45) return 'cuarto creciente';
+  if (phase < 0.20) return 'luna creciente';
+  if (phase < 0.30) return 'cuarto creciente';
+  if (phase < 0.45) return 'gibosa creciente';
   if (phase < 0.55) return 'luna llena';
-  if (phase < 0.75) return 'cuarto menguante';
+  if (phase < 0.70) return 'gibosa menguante';
+  if (phase < 0.80) return 'cuarto menguante';
   return 'luna menguante';
 }

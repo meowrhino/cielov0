@@ -54,6 +54,45 @@ a:hover {
   height: 100dvh;
 }
 
+#loading {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: clamp(0.9rem, 2vw, 1.1rem);
+  letter-spacing: 0.1em;
+  z-index: 100;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.4s ease;
+}
+
+#loading.hidden {
+  opacity: 0;
+}
+
+.loading-dots {
+  display: inline-block;
+  margin-left: 0.3em;
+}
+
+.loading-dots span {
+  display: inline-block;
+  animation: loading-blink 1.4s infinite both;
+}
+
+.loading-dots span:nth-child(2) { animation-delay: 0.2s; }
+.loading-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+@keyframes loading-blink {
+  0%, 80%, 100% { opacity: 0.2; }
+  40% { opacity: 1; }
+}
+
 .celda {
   position: absolute;
   inset: 0;
@@ -230,7 +269,7 @@ a:hover {
 
 .centro-titulo {
   margin: 0;
-  font-size: clamp(2.5rem, 9vw, 6rem);
+  font-size: clamp(2rem, 11vw, 6rem);
   font-weight: 400;
   letter-spacing: 0.04em;
   line-height: 1;
@@ -267,4 +306,25 @@ a:hover {
 .constellation-name:hover {
   opacity: 0.9 !important;
   color: var(--text) !important;
+}
+
+/* Mobile: botones laterales más pequeños y más al borde para evitar
+   solaparse con el título grande del centro. Centro alineado arriba. */
+@media (max-width: 600px) {
+  .boton-nav {
+    font-size: clamp(0.85rem, 3.5vw, 1.1rem);
+  }
+  .btn_derecha {
+    right: 0.5dvw;
+  }
+  .btn_izquierda {
+    left: 0.5dvw;
+  }
+  .centro .contenido {
+    justify-content: flex-start;
+    padding-top: clamp(4rem, 18vh, 8rem);
+  }
+  .centro-stack {
+    bottom: 4rem;
+  }
 }

@@ -423,9 +423,11 @@ function renderizarCentro(wrapper) {
     hour: '2-digit',
     minute: '2-digit'
   });
+  // En pantallas estrechas usar "28 may 2026" para que no haga wrap a 2 líneas
+  const isNarrow = window.innerWidth < 500;
   const dateStr = currentTime.toLocaleDateString('es-ES', {
     day: 'numeric',
-    month: 'long',
+    month: isNarrow ? 'short' : 'long',
     year: 'numeric'
   });
 
@@ -442,46 +444,60 @@ function renderizarCentro(wrapper) {
   `;
 }
 
-function renderizarNorte(wrapper) {
-  if (!isDaytime) {
-    wrapper.innerHTML = '';
-    const container = document.createElement('div');
-    container.id = 'cielo-norte';
-    container.style.width = '100%';
-    container.style.height = '100%';
-    wrapper.appendChild(container);
+// Bucket de 5 minutos para cachear el cielo nocturno. El cielo cambia muy
+// despacio (estrellas rotan ~0.25°/min) y crear 1700+ spans cuesta ~1s en
+// móvil; con cache, navegar a/desde el panel reusa el DOM ya pintado.
+function skyBucket(time) {
+  const minutes = time.getHours() * 60 + time.getMinutes();
+  return `${getDateKey(time)}-${Math.floor(minutes / 5)}`;
+}
 
-    if (starCatalog) {
-      renderNightSkyBarcelona(starCatalog, currentTime, container);
-    }
-  } else {
-    renderMensajeInactivo(
-      wrapper,
-      'norte',
-      'el cielo nocturno de barcelona\naparece cuando se hace de noche'
-    );
+function renderizarCielo(wrapper, id, renderFn, fallbackTitulo, fallbackMensaje, mostrar) {
+  if (!mostrar) {
+    renderMensajeInactivo(wrapper, fallbackTitulo, fallbackMensaje);
+    return;
+  }
+
+  const bucket = skyBucket(currentTime);
+  const existing = wrapper.querySelector(`#${id}`);
+  if (existing && existing.dataset.bucket === bucket) {
+    // Cache hit: el cielo ya está pintado para este bucket de 5 min.
+    return;
+  }
+
+  wrapper.innerHTML = '';
+  const container = document.createElement('div');
+  container.id = id;
+  container.dataset.bucket = bucket;
+  container.style.width = '100%';
+  container.style.height = '100%';
+  wrapper.appendChild(container);
+
+  if (starCatalog) {
+    renderFn(starCatalog, currentTime, container);
   }
 }
 
-function renderizarSur(wrapper) {
-  if (isDaytime) {
-    wrapper.innerHTML = '';
-    const container = document.createElement('div');
-    container.id = 'cielo-sur';
-    container.style.width = '100%';
-    container.style.height = '100%';
-    wrapper.appendChild(container);
+function renderizarNorte(wrapper) {
+  renderizarCielo(
+    wrapper,
+    'cielo-norte',
+    renderNightSkyBarcelona,
+    'norte',
+    'el cielo nocturno de barcelona\naparece cuando se hace de noche',
+    !isDaytime
+  );
+}
 
-    if (starCatalog) {
-      renderNightSkyAntipode(starCatalog, currentTime, container);
-    }
-  } else {
-    renderMensajeInactivo(
-      wrapper,
-      'sur',
-      'el cielo de la antípoda\naparece durante el día en barcelona'
-    );
-  }
+function renderizarSur(wrapper) {
+  renderizarCielo(
+    wrapper,
+    'cielo-sur',
+    renderNightSkyAntipode,
+    'sur',
+    'el cielo de la antípoda\naparece durante el día en barcelona',
+    isDaytime
+  );
 }
 
 function renderizarEste(wrapper) {
@@ -698,6 +714,14 @@ function actualizarTiempo({ force = false } = {}) {
 
 // === INICIALIZACIÓN ===
 
+function ocultarLoading() {
+  const el = document.getElementById('loading');
+  if (!el) return;
+  el.classList.add('hidden');
+  // Eliminar del DOM tras la transición para liberar pointer-events y memoria
+  setTimeout(() => el.remove(), 500);
+}
+
 async function init() {
   crearPantallas();
   const success = await cargarDatos();
@@ -711,6 +735,8 @@ async function init() {
   actualizarVista();
   renderizarPanelActual();
   lastRenderedMinute = `${getDateKey(currentTime)}T${pad2(currentTime.getHours())}:${pad2(currentTime.getMinutes())}`;
+
+  ocultarLoading();
 
   // Actualizar cada 30 segundos. Sólo re-renderiza si cambia el minuto.
   setInterval(actualizarTiempo, 30000);

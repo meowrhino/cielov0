@@ -255,11 +255,10 @@ function renderSky(container, visibleStars, lat, lon, currentTime, isNorthern, m
   info.className = 'sky-info';
   info.style.position = 'absolute';
   info.style.bottom = '1rem';
-  info.style.left = '50%';
-  info.style.transform = 'translateX(-50%)';
+  info.style.left = '1rem';
   info.style.fontSize = 'clamp(0.7rem, 1.5vw, 0.9rem)';
   info.style.color = 'var(--btn-color)';
-  info.style.textAlign = 'center';
+  info.style.textAlign = 'left';
   info.style.zIndex = '5';
   info.style.pointerEvents = 'none';
   info.style.whiteSpace = 'pre-line';
@@ -514,11 +513,13 @@ function resetHighlight(container) {
  * extremos para que siempre sean visibles.
  */
 function drawCardinalMarks(container) {
+  // Posicionadas dentro de los bordes (no en el extremo) para no solapar con
+  // botones de navegación ni con el info-text del cielo.
   const cardinals = [
-    { label: 'N', styles: { top: '1rem', left: '50%', transform: 'translateX(-50%)' } },
-    { label: 'E', styles: { right: '1rem', top: '50%', transform: 'translateY(-50%)' } },
-    { label: 'S', styles: { bottom: '1rem', left: '50%', transform: 'translateX(-50%)' } },
-    { label: 'O', styles: { left: '1rem', top: '50%', transform: 'translateY(-50%)' } }
+    { label: 'N', styles: { top: '3.5rem', left: '50%', transform: 'translateX(-50%)' } },
+    { label: 'E', styles: { right: '2rem', top: '50%', transform: 'translateY(-50%)' } },
+    { label: 'S', styles: { bottom: '3.5rem', left: '50%', transform: 'translateX(-50%)' } },
+    { label: 'O', styles: { left: '2rem', top: '50%', transform: 'translateY(-50%)' } }
   ];
 
   for (const c of cardinals) {
